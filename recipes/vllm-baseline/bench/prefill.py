@@ -53,7 +53,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--base-url', default='http://127.0.0.1:8000')
     p.add_argument('--model', default='qwen4-35b-a3b')
-    p.add_argument('--lengths', type=int, nargs='+', default=[1024, 4096, 16384, 65536, 131072])
+    p.add_argument('--lengths', type=int, nargs='*', default=[1024, 4096, 16384, 65536, 131072])
     p.add_argument('--reps', type=int, default=3)
     p.add_argument('--concurrent', type=int, nargs='*', default=[1, 4, 8], help='C parallel prompts of --concurrent-length')
     p.add_argument('--concurrent-length', type=int, default=8192)
