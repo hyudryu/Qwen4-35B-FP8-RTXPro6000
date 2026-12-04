@@ -1,0 +1,19 @@
+{
+  "gpu_count": 1,
+  "concurrency": [
+    1
+  ],
+  "rounds": 5,
+  "max_output_tokens": 1536,
+  "natural_eos": true,
+  "temperature": 0.0,
+  "top_p": null,
+  "thinking": "template default (thinking on, reasoning_effort high)",
+  "base_url": "http://127.0.0.1:8002",
+  "model": "qwen4-35b-a3b",
+  "cache_salt": "b26172f7792f2acf9e76c3b053e57f759cf9be2926310345658baf6edfee896a",
+  "power_limits": "index, power.limit [W], enforced.power.limit [W]\n0, 450.00 W, 450.00 W\n1, 450.00 W, 450.00 W\n",
+  "started_unix": 1796364183.753713,
+  "aggregate_definition": "Sum of completion tokens / simultaneous-batch wall time, including prompt processing and client/transport overhead; gateway overhead applies only when the base URL is a gateway.",
+  "workload": "Python/TypeScript/Rust/Go implementation and tests; unique per-request cache salt; cache hits must be zero."
+}
