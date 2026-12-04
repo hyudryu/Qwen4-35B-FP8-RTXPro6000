@@ -1,0 +1,27 @@
+{
+  "gpu_count": 1,
+  "summaries": [
+    {
+      "concurrency": 1,
+      "median_aggregate_output_tps": 230.21808307584752,
+      "pooled_aggregate_output_tps": 229.56502597296216,
+      "round_tps": [
+        234.2053090405943,
+        226.85785821185812,
+        235.362990525926,
+        221.7268933569472,
+        230.21808307584752
+      ],
+      "requests": 5,
+      "total_output_tokens": 7680,
+      "mean_prompt_tokens": 264.6,
+      "min_prompt_tokens": 264,
+      "max_prompt_tokens": 266,
+      "length_capped_requests": 5,
+      "median_apparent_decode_tps": 231.2219422780369,
+      "accepted_per_draft": 1.322141560798548,
+      "acceptance_rate": 0.44071385359951604
+    }
+  ],
+  "quality_validation": "Generation throughput only; generated coding tests were not executed."
+}

@@ -1,0 +1,3 @@
+index, name, driver_version, power.limit [W], enforced.power.limit [W], power.default_limit [W], memory.total [MiB]
+0, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 595.99.02, 450.00 W, 450.00 W, 600.00 W, 97887 MiB
+1, NVIDIA RTX PRO 6000 Blackwell Workstation Edition, 595.99.02, 450.00 W, 450.00 W, 600.00 W, 97887 MiB
