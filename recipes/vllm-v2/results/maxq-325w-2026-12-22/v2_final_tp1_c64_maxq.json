@@ -1,0 +1,58 @@
+{
+  "model": "qwen4-35b",
+  "max_tokens": 512,
+  "levels": [
+    64
+  ],
+  "rows": [
+    {
+      "workload": "prose",
+      "concurrency": 64,
+      "steady_aggregate_tps": 4405.781927222811,
+      "e2e_aggregate_tps": 4182.032292457712,
+      "per_user_tps": 68.84034261285642,
+      "ms_per_step": 27.779352262505967,
+      "tok_per_step": 1.9123401273141387,
+      "accept_pct": 45.61700636570694,
+      "ttft_p50_s": 0.1553204245865345,
+      "avg_completion_tokens": 512,
+      "continuous_usage": true
+    },
+    {
+      "workload": "coding",
+      "concurrency": 64,
+      "steady_aggregate_tps": 4923.697560680214,
+      "e2e_aggregate_tps": 4665.562385207232,
+      "per_user_tps": 76.93277438562835,
+      "ms_per_step": 29.589956674129596,
+      "tok_per_step": 2.27643746089133,
+      "accept_pct": 63.8218730445665,
+      "ttft_p50_s": 0.12163281720131636,
+      "avg_completion_tokens": 512,
+      "continuous_usage": true
+    },
+    {
+      "workload": "counting",
+      "concurrency": 64,
+      "steady_aggregate_tps": 5886.618282498081,
+      "e2e_aggregate_tps": 5634.233039093583,
+      "per_user_tps": 91.97841066403251,
+      "ms_per_step": 27.203957076404823,
+      "tok_per_step": 2.502176735660276,
+      "accept_pct": 75.10883678301383,
+      "ttft_p50_s": 0.14549159351736307,
+      "avg_completion_tokens": 512,
+      "continuous_usage": true
+    }
+  ],
+  "means": [
+    {
+      "concurrency": 64,
+      "mean_aggregate_tps": 5072.032590133702,
+      "mean_per_user_tps": 79.25050922083909,
+      "mean_ms_per_step": 28.19108867101346,
+      "mean_tok_per_step": 2.2303181079552483,
+      "mean_accept_pct": 61.515905397762424
+    }
+  ]
+}
