@@ -12,6 +12,38 @@ decoding (`index_share_for_mtp_iteration=true`).
   enabled, MTP `K=2`, expanded 45.0 GiB KV pool on TP1 (6.79M tokens, 6.47× at 1M context, 96.8% VRAM), and FlashInfer
   PCIe IPC all-reduce on TP2 (14.84M–17.55M tokens). **Zero weight or head quantization beyond the official
   checkpoint.**
+- **V2 SM120 Fused Kernels (TP1 + TP2 RAM Engram):** [`recipes/vllm-v2/`](recipes/vllm-v2) — builds on V1 with a
+  custom CUDA fused TP2 PCIe P2P AllReduce + `hc_combine_norm` (`libqwen4_ar_hc.so`, `3.99 µs` at `M=3`, 100% exact),
+  SM120 Split-K PDL Triton `hc_down_silu` (`4 <= M <= 64`) and `hc_up_gate_mix_triton` (`M >= 33`), SM120
+  `shared_expert_gate` `(1, 2048)` PDL Triton `gemv_n1` (`0.93–1.28 µs`), `gdn_qkvz`/`qsa_qkv` cliff padding,
+  `--mamba-ssm-cache-dtype bfloat16` (FP32 recurrence), and lossless `draft_lm_head_quantization: "nvfp4"` (target
+  `lm_head` remains BF16). **+15–21% faster than V1 on the same GPU**, hitting **3,728 tok/s at C32 / 5,072 tok/s at
+  C64 on 1× 325 W Max-Q** and **5,061 tok/s at C32 on 2× 325 W Max-Q**.
+
+## V2 SM120 Fused Kernel results (325 W Max-Q GPU, RAM Engram, NVFP4 KV)
+
+Measured on NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (325 W cap, `sm_120`, 96 GB GDDR7, `iommu=pt`),
+`bench/step_matrix.py` (512 output tokens, mean across Prose / Coding / Counting). See
+[`recipes/vllm-v2/README.md`](recipes/vllm-v2/README.md) for full kernel details, diffs, and launch scripts.
+
+### TP1 (1× 325 W Max-Q) — V1 vs V2
+
+| Concurrency | TP1 V1 Max-Q (RAM Engram) | **TP1 V2 Max-Q (RAM Engram)** | Speedup vs V1 |
+|---|---:|---:|---:|
+| **C1** | 295.9 tok/s (`7.47 ms`) | **345.4 tok/s (`6.52 ms`)** | **+16.7%** |
+| **C8** | 1,336.4 tok/s (`13.41 ms`) | **1,533.3 tok/s (`11.67 ms`)** | **+14.7%** |
+| **C16** | 1,982.6 tok/s (`18.02 ms`) | **2,381.1 tok/s (`15.09 ms`)** | **+20.1%** |
+| **C32** | 3,081.7 tok/s (`23.53 ms`) | **3,728.1 tok/s (`19.30 ms`)** *(counting: 4,415.3)* | **+21.0% (−4.23 ms)** |
+| **C64** | — | **5,072.0 tok/s (`28.19 ms`, `79.3/u`)** | **>5,000 agg on 1 GPU** |
+
+### TP2 (2× 325 W Max-Q, `NODE` PCIe, `iommu=pt`) — V2
+
+| Concurrency | **TP2 V2 Max-Q Aggregate** | Per-User | Step Time | tok/step |
+|---|---:|---:|---:|---:|
+| **C1** | **443.7 tok/s** *(counting: 529.2)* | 443.7 tok/s | **5.00 ms** | 2.22 |
+| **C4** | **1,254.6 tok/s** | 313.6 tok/s | **7.12 ms** | 2.23 |
+| **C16** | **3,355.9 tok/s** | 209.7 tok/s | **10.61 ms** | 2.22 |
+| **C32** | **5,061.1 tok/s** *(prose 4,423 · coding 4,572 · counting 6,189)* | **158.2 tok/s** | **14.03 ms** | 2.21 |
 
 ## Headline summary (450 W GPU, NVFP4 KV)
 
@@ -83,4 +115,5 @@ and `tok/step`.
 | C32 × 8K (agg) | 26,924 | 25,618 | 25,780 | 24,482 | **34,084** | 33,432 |
 
 Full patch diffs, engineering notes, VRAM vs RAM vs SSD Engram analysis, correctness gates, and "tried and dropped"
-ablations are in [`recipes/vllm-v1/README.md`](recipes/vllm-v1/README.md).
+ablations are in [`recipes/vllm-v1/README.md`](recipes/vllm-v1/README.md) and
+[`recipes/vllm-v2/README.md`](recipes/vllm-v2/README.md).
