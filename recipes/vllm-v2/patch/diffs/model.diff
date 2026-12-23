@@ -1,0 +1,153 @@
+--- /home/kharnischfeger/work/qwen4-v2-dev/stock/qwen4_exp/nvidia/model.py	2026-12-03 06:37:01.000000000 -0600
++++ /home/kharnischfeger/work/Qwen4-35B-FP8-RTXPro6000/recipes/vllm-v2/patch/model.py	2026-12-23 00:07:30.608372280 -0600
+@@ -5,6 +5,7 @@
+ from collections.abc import Iterable
+ from itertools import islice
+ 
++import os
+ import torch
+ from torch import nn
+ from transformers import Qwen4ExpConfig, Qwen4ExpTextConfig
+@@ -281,6 +282,15 @@
+         self.layer_type = layer_type
+         # MoE SP also enables HC SP, while HC SP can be enabled independently.
+         self.use_hc_sequence_parallel = is_hc_sequence_parallel_enabled(vllm_config)
++        from vllm.distributed import get_tensor_model_parallel_world_size
++        self.use_fused_ar_hc = (
++            os.getenv('VLLM_QWEN4_AR_HC', '0') == '1'
++            and get_tensor_model_parallel_world_size() == 2
++            and not self.use_hc_sequence_parallel
++            and config.hidden_size == 2048
++            and config.hc_count == 4
++            and 'mtp' not in prefix
++        )
+         self.layer_idx = extract_layer_index(prefix)
+         self.use_sequence_parallel = (
+             vllm_config.parallel_config.use_sequence_parallel_moe
+@@ -308,7 +318,7 @@
+                 vllm_config=vllm_config,
+                 prefix=f"{prefix}.linear_attn",
+                 gqa_interleaved_layout=False,
+-                reduce_results=not self.use_hc_sequence_parallel,
++                reduce_results=not (self.use_hc_sequence_parallel or self.use_fused_ar_hc),
+                 overlap_ba_proj=True,
+             )
+         elif layer_type in _QSA_LAYER_TYPES:
+@@ -320,7 +330,7 @@
+                     cache_config=vllm_config.cache_config,
+                     quant_config=quant_config,
+                     prefix=f"{prefix}.self_attn",
+-                    reduce_results=not self.use_hc_sequence_parallel,
++                    reduce_results=not (self.use_hc_sequence_parallel or self.use_fused_ar_hc),
+                 )
+             else:
+                 if topk_indices_buffer is None:
+@@ -332,7 +342,7 @@
+                     topk_indices_buffer=topk_indices_buffer,
+                     quant_config=quant_config,
+                     prefix=f"{prefix}.self_attn",
+-                    reduce_results=not self.use_hc_sequence_parallel,
++                    reduce_results=not (self.use_hc_sequence_parallel or self.use_fused_ar_hc),
+                 )
+         else:
+             raise ValueError(f"Invalid layer_type {layer_type}")
+@@ -344,9 +354,14 @@
+             self.mlp = Qwen4ExpSparseMoeBlock(
+                 vllm_config=vllm_config,
+                 prefix=f"{prefix}.mlp",
+-                reduce_results=not self.use_hc_sequence_parallel,
++                reduce_results=not (self.use_hc_sequence_parallel or self.use_fused_ar_hc),
+             )
+ 
++        self.mlp_is_unreduced = (
++            self.use_fused_ar_hc
++            and isinstance(self.mlp, Qwen4ExpSparseMoeBlock)
++            and not getattr(self.mlp, 'replicate_shared_expert', False)
++        )
+         hc_config = HyperConnectionConfig(
+             hc_count=config.hc_count,
+             hidden_size=config.hidden_size,
+@@ -382,6 +397,9 @@
+             # PLE adds directly to the multi-stream state, so pending HC state
+             # must be materialized before the addition.
+             if prev_block_output is not None:
++                if self.mlp_is_unreduced and isinstance(prev_block_output, torch.Tensor):
++                    from vllm.distributed import tensor_model_parallel_all_reduce
++                    prev_block_output = tensor_model_parallel_all_reduce(prev_block_output)
+                 hidden_states = attn_hc.combine(
+                     hidden_states, prev_block_output, prev_injection
+                 )
+@@ -398,9 +416,14 @@
+ 
+         # Fuse a pending combine with this HC module's mix when possible.
+         if prev_block_output is not None:
+-            hidden_states, block_input, injection = attn_hc.combine_and_mix(
+-                hidden_states, prev_block_output, prev_injection
+-            )
++            if self.mlp_is_unreduced:
++                hidden_states, block_input, injection = attn_hc.ar_combine_and_mix(
++                    hidden_states, prev_block_output, prev_injection
++                )
++            else:
++                hidden_states, block_input, injection = attn_hc.combine_and_mix(
++                    hidden_states, prev_block_output, prev_injection
++                )
+         else:
+             hidden_states, block_input, injection = attn_hc.mix(hidden_states)
+ 
+@@ -420,9 +443,14 @@
+         mlp_hc = self.mlp_hyper_connection
+         if self.use_hc_sequence_parallel:
+             attn_out = sp_reduce_scatter(attn_out)
+-        hidden_states, block_input, injection = mlp_hc.combine_and_mix(
+-            hidden_states, attn_out, injection
+-        )
++        if self.use_fused_ar_hc:
++            hidden_states, block_input, injection = mlp_hc.ar_combine_and_mix(
++                hidden_states, attn_out, injection
++            )
++        else:
++            hidden_states, block_input, injection = mlp_hc.combine_and_mix(
++                hidden_states, attn_out, injection
++            )
+         if self.use_sequence_parallel:
+             # MoE consumes local tokens and returns complete local outputs.
+             mlp_out = self.mlp(block_input, already_sequence_parallel=True)
+@@ -709,6 +737,9 @@
+                 )
+                 # Deepstack is an external addition to the materialized
+                 # multi-stream state and therefore terminates delayed combine.
++                if getattr(layer, "mlp_is_unreduced", False) and isinstance(block_output, torch.Tensor):
++                    from vllm.distributed import tensor_model_parallel_all_reduce
++                    block_output = tensor_model_parallel_all_reduce(block_output)
+                 hidden_states = layer.mlp_hyper_connection.combine(
+                     hidden_states, block_output, injection
+                 )
+@@ -720,6 +751,9 @@
+             # PP transports one tensor, not the delayed HC tuple. Materialize
+             # with the HC module that produced the pending injection.
+             if last_layer is not None and block_output is not None:
++                if getattr(last_layer, "mlp_is_unreduced", False) and isinstance(block_output, torch.Tensor):
++                    from vllm.distributed import tensor_model_parallel_all_reduce
++                    block_output = tensor_model_parallel_all_reduce(block_output)
+                 hidden_states = last_layer.mlp_hyper_connection.combine(
+                     hidden_states, block_output, injection
+                 )
+@@ -729,9 +763,14 @@
+         # the sampled single stream and the materialized multi-stream state.
+         final_mixer = self.hyper_connection_mixer
+         assert final_mixer is not None
+-        multi_hidden, sample_hidden_states, _ = final_mixer.combine_and_mix(
+-            hidden_states, block_output, injection
+-        )
++        if getattr(last_layer, "mlp_is_unreduced", False) and block_output is not None:
++            multi_hidden, sample_hidden_states, _ = final_mixer.ar_combine_and_mix(
++                hidden_states, block_output, injection
++            )
++        else:
++            multi_hidden, sample_hidden_states, _ = final_mixer.combine_and_mix(
++                hidden_states, block_output, injection
++            )
+         if self.use_hc_sequence_parallel:
+             if self._mtp_hidden_buffer is not None:
+                 # Gather LM-head and MTP states together when both are needed.
